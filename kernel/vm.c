@@ -489,3 +489,69 @@ ismapped(pagetable_t pagetable, uint64 va)
   }
   return 0;
 }
+
+// Part 1a
+// Part 1a: print the page table as a tree.
+static void
+vmprint_level(pagetable_t pt, int level, uint64 base)
+{
+  for(int i = 0; i < 512; i++){
+    pte_t pte = pt[i];
+    if(!(pte & PTE_V))
+      continue;
+
+    uint64 va = base + ((uint64)i << PXSHIFT(level));
+    if(va >= MAXVA - 2*PGSIZE)
+      return;                       // skip trampoline and trapframe
+
+    for(int k = 0; k < 3 - level; k++)
+      printk("| ");
+    printk("%d va=%p pte=%p pa=%p", i, (void *)va, (void *)pte,
+           (void *)PTE2PA(pte));
+
+    if(pte & (PTE_R|PTE_W|PTE_X)){  // leaf
+      printk(" %c%c%c%c",
+             (pte & PTE_R) ? 'R' : '-',
+             (pte & PTE_W) ? 'W' : '-',
+             (pte & PTE_X) ? 'X' : '-',
+             (pte & PTE_U) ? 'U' : '-');
+      printk("\n");
+    } else {
+      printk("\n");
+      vmprint_level((pagetable_t)PTE2PA(pte), level - 1, va);
+    }
+  }
+}
+
+void
+vmprint(pagetable_t pt)
+{
+  printk("root %p\n", (void *)pt);
+  vmprint_level(pt, 2, 0);
+}
+
+// Part 1b helpers.
+
+uint64
+vmresident(pagetable_t pt, uint64 sz)
+{
+  uint64 n = 0;
+  for(uint64 va = 0; va < sz; va += PGSIZE){
+    pte_t *pte = walk(pt, va, 0);
+    if(pte && (*pte & PTE_V))
+      n++;
+  }
+  return n;
+}
+
+uint64
+vmptpages(pagetable_t pt)
+{
+  uint64 n = 1;
+  for(int i = 0; i < 512; i++){
+    pte_t pte = pt[i];
+    if((pte & PTE_V) && (pte & (PTE_R|PTE_W|PTE_X)) == 0)
+      n += vmptpages((pagetable_t)PTE2PA(pte));
+  }
+  return n;
+}
